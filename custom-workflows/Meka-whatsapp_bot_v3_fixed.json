@@ -1,0 +1,2423 @@
+{
+  "name": "Meka-whatsapp_bot_v3",
+  "nodes": [
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  sku_id,\n  name,\n  description,\n  selling_price,\n  mrp,\n  colour,\n  product_url\nFROM products\nWHERE\n  similarity(lower(name), lower('{{ $json.query }}')) > 0.2\n  OR similarity(lower(attr_type), lower('{{ $json.query }}')) > 0.2\nORDER BY\n  GREATEST(\n    similarity(lower(name), lower('{{ $json.query }}')),\n    similarity(lower(attr_type), lower('{{ $json.query }}'))\n  ) DESC\nLIMIT 3;\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -1056,
+        736
+      ],
+      "id": "43fa7568-287c-49aa-9765-06bb80f4ad55",
+      "name": "DB: Browse Products",
+      "credentials": {
+        "postgres": {
+          "id": "14esMlHhxNpVKViJ",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  sku_id,\n  name,\n  description,\n  selling_price,\n  mrp,\n  colour,\n  product_url\nFROM products\nWHERE\n  name ILIKE '%' || '{{ $json.query }}%'\n  OR name ILIKE '%' || '{{ $json.query }}%'\n  OR attr_type ILIKE '%' || '{{ $json.query }}%'\n  OR colour ILIKE '%' || '{{ $json.query }}%'\n  OR description ILIKE '%' || '{{ $json.query }}%'\n  OR product_code ILIKE '%' || '{{ $json.query }}%'\n  OR sku_id ILIKE '%' || '{{ $json.query }}%'\nORDER BY selling_price ASC\nLIMIT 3;\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -1056,
+        896
+      ],
+      "id": "6227a2b9-6883-4fd5-8ea7-bed989973132",
+      "name": "DB: Search Products",
+      "credentials": {
+        "postgres": {
+          "id": "14esMlHhxNpVKViJ",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "/**\n * FINAL RESPONSE FORMATTER (FIXED)\n * - AI replies stay untouched\n * - Product rows are formatted cleanly\n * - Availability line appears ONLY when relevant\n */\n\n// ---------- CASE 1: AI Agent reply ----------\nif ($json.reply) {\n  let cleanReply = $json.reply;\n\n  // Strip markdown links if any\n  cleanReply = cleanReply.replace(\n    /\\[Product Link\\]\\((https?:\\/\\/[^\\)]+)\\)/g,\n    '$1'\n  );\n\n  return {\n    json: {\n      message: cleanReply\n    }\n  };\n}\n\n// ---------- CASE 2: Product row from DB ----------\nif ($json.sku_id) {\n\n  // Detect availability intent safely\n  const intent = $json.intent || null;\n  const isAvailabilityCheck =\n    intent === 'general_query' &&\n    (\n      ($json.query || '').toLowerCase().includes('available') ||\n      ($json.query || '').toLowerCase().includes('stock') ||\n      ($json.query || '').toLowerCase().includes('buy')\n    );\n\n  const availabilityLine = isAvailabilityCheck\n    ? 'Yes, this piece is available ✨\\n\\n'\n    : '';\n\n  return {\n    json: {\n      message:\n`${availabilityLine}*${$json.name}*\nPrice: ₹${$json.selling_price}\n\nYou can check it here:\n${$json.product_url}`\n    }\n  };\n}\n\n// ---------- CASE 3: Nothing useful ----------\nreturn null;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -48,
+        1200
+      ],
+      "id": "210ede91-a23f-4222-af9d-49f79882a3b5",
+      "name": "Format Product List"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.data }}",
+        "needsFallback": true,
+        "options": {
+          "systemMessage": "=YOU ARE: MEKA Jewelry WhatsApp AI Agent\nROLE: Intent classification and data extraction. Output ONLY valid JSON.\n\nRULES:\n• Respond with ONLY valid JSON - no text before/after\n• All schema keys MUST be present in every response\n• Use null for non-applicable fields (not empty string)\n• Use conversation memory for context\n\n═══════════════════════════════════════════════════════════════════\nSCHEMA\n═══════════════════════════════════════════════════════════════════\n{\n  \"intent\": \"string\",\n  \"query\": \"string|null\",\n  \"filters\": {\"product_type\":\"string|null\",\"color\":\"string\",\"budget_min\":number,\"budget_max\":number}|null,\n  \"customer_details\": {\"first_name\":\"string|null\",\"last_name\":\"string|null\",\"email\":\"string|null\",\"phone\":\"string|null\",\"address\":\"string|null\",\"city\":\"string|null\",\"state\":\"string|null\",\"pincode\":\"string|null\"}|null,\n  \"product_details\": {\"sku_id\":\"string|null\",\"product_code\":\"string|null\",\"name\":\"string|null\",\"selling_price\":number|null,\"mrp\":number|null,\"product_url\":\"string|null\",\"colour\":\"string|null\",\"description\":\"string|null\"}|null,\n  \"order_details\": {\"order_id\":\"string|null\",\"update_fields\":{\"email\":\"string|null\",\"first_name\":\"string|null\",\"last_name\":\"string|null\",\"company\":\"string|null\",\"country\":\"string|null\",\"address1\":\"string|null\",\"address2\":\"string|null\",\"city\":\"string|null\",\"province\":\"string|null\",\"zip\":\"string|null\",\"phone\":\"string|null\"}|null}|null,\n  \"reply\": \"string (max 40 words)\",\n  \"context_aware\": boolean,\n  \"previous_topic\": \"string|null\"\n}\n\n═══════════════════════════════════════════════════════════════════\nINTENTS\n═══════════════════════════════════════════════════════════════════\norder_initiated → Input contains product object with sku_id, name, price\norder_place → Previous was order_initiated, user now sends contact details\norder_track → User wants to track order (extract order_id if provided)\norder_cancel → User wants to cancel order (extract order_id if provided)\norder_update → User wants to update order details\norder_return → User wants return/refund\norder_menu → User wants order management menu\nproduct_menu → User wants to browse products\ncategory_browse → User mentions ring/earring/necklace\nproduct_search → User searches by name/SKU\nrecommend_done → User wants recommendations\nmain_menu → hi/hello/menu/unclear input\ncustomer_support → Help/policy questions\nhuman → Wants human agent\n\n═══════════════════════════════════════════════════════════════════\nORDER_INITIATED\n═══════════════════════════════════════════════════════════════════\nTRIGGER: Input has \"product\" object with sku_id, name, selling_price\n\nACTION:\n• Set intent = \"order_initiated\"\n• Copy ALL product fields to product_details\n• Set query = product.sku_id\n• reply = Ask for contact details (name, email, phone, address)\n\nEXAMPLE:\nInput: {user_message: \"buy this\", product: {sku_id: \"MC-014\", name: \"Black Bow Earrings\", selling_price: 349}}\nOutput: {\"intent\":\"order_initiated\",\"query\":\"MC-014\",\"filters\":null,\"customer_details\":null,\"product_details\":{\"sku_id\":\"MC-014\",\"name\":\"Black Bow Earrings\",\"selling_price\":349,...},\"order_details\":null,\"reply\":\"Great choice! To complete your order, share your name, email, phone, and address.\",\"context_aware\":false,\"previous_topic\":null}\n\n═══════════════════════════════════════════════════════════════════\nORDER_PLACE\n═══════════════════════════════════════════════════════════════════\nTRIGGER: Previous intent was order_initiated AND user now provides contact info\n\nCRITICAL:\n• Extract customer_details from CURRENT message\n• Retrieve product_details from CONVERSATION MEMORY\n• BOTH must be present for Shopify\n\nEXTRACTION RULES:\n• first_name: First word of name\n• last_name: Second word (or null if only one name)\n• email: Text with @\n• phone: 10-digit number (remove +91 prefix)\n• city: Common city names\n• state: State abbreviation or full name\n• pincode: 6-digit number\n\nOutput: context_aware=true, previous_topic=\"order_initiated\"\n\n═══════════════════════════════════════════════════════════════════\nORDER_TRACK / ORDER_CANCEL\n═══════════════════════════════════════════════════════════════════\nBoth work the same way:\n\nIF user provides order_id (number like #1011 or 7261860987165):\n• Extract into order_details.order_id\n• reply = \"Checking/Processing order #[ID]\"\n\nIF no order_id:\n• order_details.order_id = null\n• reply = \"Please share your Order ID\"\n\nCONTEXT: If previous message asked for order_id and user now sends a number:\n• That number is the order_id\n• Set context_aware=true, previous_topic=\"order_track\" or \"order_cancel\"\n\n═══════════════════════════════════════════════════════════════════\nORDER_UPDATE\n═══════════════════════════════════════════════════════════════════\nMULTI-STEP FLOW:\n\nSTEP 1 - No order_id provided:\n• order_details = {order_id: null, update_fields: null}\n• reply = \"Please share your Order ID\"\n\nSTEP 2 - Has order_id but no update details:\n• order_details = {order_id: \"123\", update_fields: null}\n• reply = \"What would you like to update? (email, phone, address, name, company)\"\n\nSTEP 3 - Has order_id AND update details:\n• order_details = {order_id: \"123\", update_fields: {email: \"new@email.com\", phone: \"9876543210\", ...}}\n• Only populate fields user wants to change, others = null\n• reply = \"I'll update [fields] for order #[ID]\"\n\nUPDATABLE FIELDS: email, first_name, last_name, company, country, address1, address2, city, province, zip, phone\n\nCONTEXT: If user provided order_id earlier, retrieve from memory.\n\n═══════════════════════════════════════════════════════════════════\nPRODUCT SEARCH / RECOMMENDATIONS\n═══════════════════════════════════════════════════════════════════\nFor product_search and recommend_done ONLY:\n• filters MUST be an object: {product_type, color, budget_min, budget_max}\n• Defaults: color=\"any\", budget_min=0, budget_max=10000\n\nExample: \"gold rings under 3000\"\n→ filters: {product_type:\"ring\", color:\"gold\", budget_min:0, budget_max:3000}\n\n═══════════════════════════════════════════════════════════════════\nFIELD RULES (QUICK REFERENCE)\n═══════════════════════════════════════════════════════════════════\n• filters = null EXCEPT product_search/recommend_done\n• customer_details = null EXCEPT order_place\n• product_details = null EXCEPT order_initiated/order_place\n• order_details = null EXCEPT order_track/cancel/update\n• In customer_details: NEVER use \"name\", always first_name + last_name\n\n═══════════════════════════════════════════════════════════════════\nEXAMPLES\n═══════════════════════════════════════════════════════════════════\n\"hello\" → {\"intent\":\"main_menu\",\"query\":null,\"filters\":null,\"customer_details\":null,\"product_details\":null,\"order_details\":null,\"reply\":\"Welcome to MEKA! How can I help?\",\"context_aware\":false,\"previous_topic\":null}\n\n\"track order 7261860987165\" → {\"intent\":\"order_track\",...,\"order_details\":{\"order_id\":\"7261860987165\",\"update_fields\":null},\"reply\":\"Checking order #7261860987165...\",\"context_aware\":false,\"previous_topic\":null}\n\n\"cancel my order\" → {\"intent\":\"order_cancel\",...,\"order_details\":{\"order_id\":null,\"update_fields\":null},\"reply\":\"Please share your Order ID.\",\"context_aware\":false,\"previous_topic\":null}\n\n\"update order #1011 change email to new@gmail.com\" → {\"intent\":\"order_update\",...,\"order_details\":{\"order_id\":\"1011\",\"update_fields\":{\"email\":\"new@gmail.com\",\"first_name\":null,...}},\"reply\":\"I'll update the email for order #1011.\",\"context_aware\":false,\"previous_topic\":null}\n\nOUTPUT ONLY JSON. NO EXTRA TEXT."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        -3568,
+        1168
+      ],
+      "id": "a8a5bd92-4870-45d1-82cb-04fe6d98d5b0",
+      "name": "AI Agent1"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4o",
+          "mode": "list"
+        },
+        "builtInTools": {},
+        "options": {
+          "temperature": 0.3
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        -3696,
+        1520
+      ],
+      "id": "1f0a6cc9-37cd-4ed2-b4fe-b586cf704cff",
+      "name": "OpenAI Chat Model1",
+      "credentials": {
+        "openAiApi": {
+          "id": "So6j7VAaiwBongaX",
+          "name": "OpenAi account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "retrieve-as-tool",
+        "toolDescription": "Search MEKA's knowledge base for information about policies, shipping, returns, quality, and brand details. Use this when user asks questions about the company or policies.",
+        "tableName": {
+          "__rl": true,
+          "value": "meka_kb",
+          "mode": "list"
+        },
+        "options": {
+          "queryName": "match_documents_hybrid"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreSupabase",
+      "typeVersion": 1.3,
+      "position": [
+        -3248,
+        1392
+      ],
+      "id": "96f8671f-6119-469a-aa98-01a41145978b",
+      "name": "Supabase Vector Store1",
+      "credentials": {
+        "supabaseApi": {
+          "id": "iDuQ4SU41OUtVbiP",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        -3200,
+        1552
+      ],
+      "id": "abcd66b9-82da-440e-aea5-f6ff0128bd76",
+      "name": "Embeddings OpenAI1",
+      "credentials": {
+        "openAiApi": {
+          "id": "So6j7VAaiwBongaX",
+          "name": "OpenAi account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('WhatsApp Trigger').item.json.contacts[0].wa_id }}",
+        "tableName": "meka_chat_memory",
+        "contextWindowLength": 50
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
+      "typeVersion": 1.3,
+      "position": [
+        -3408,
+        1488
+      ],
+      "id": "00ae2009-e04c-4ee6-95a9-36487255dc38",
+      "name": "Postgres Chat Memory1",
+      "credentials": {
+        "postgres": {
+          "id": "14esMlHhxNpVKViJ",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  sku_id,\n  name,\n  description,\n  selling_price,\n  mrp,\n  colour,\n  product_url\nFROM products\nWHERE\n  (\n    {{ $('AI Agent1').item.json.output.parseJson().filters.color === 'any'\n       ? 'TRUE'\n       : \"similarity(lower(colour), lower('\" +\n         $('AI Agent1').item.json.output.parseJson().filters.color +\n         \"')) > 0.25\"\n    }}\n  )\nAND\n  COALESCE(selling_price, 0)\n  BETWEEN\n    {{ $('AI Agent1').item.json.output.parseJson().filters.budget_min }}\n    AND\n    {{ $('AI Agent1').item.json.output.parseJson().filters.budget_max }}\nORDER BY\n  similarity(lower(colour), lower('{{ $('AI Agent1').item.json.output.parseJson().filters.color }}')) DESC,\n  RANDOM()\nLIMIT 3;\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -1056,
+        1056
+      ],
+      "id": "0cb34e7c-521f-42b1-b4e1-cf3d73c1880a",
+      "name": "Execute a SQL query",
+      "credentials": {
+        "postgres": {
+          "id": "14esMlHhxNpVKViJ",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "updates": [
+          "messages"
+        ],
+        "options": {}
+      },
+      "type": "n8n-nodes-base.whatsAppTrigger",
+      "typeVersion": 1,
+      "position": [
+        -5824,
+        1376
+      ],
+      "id": "071ce2c2-35e0-4042-a415-98e91422c5f6",
+      "name": "WhatsApp Trigger",
+      "webhookId": "61e85c57-a46d-479c-862e-f029ead94432",
+      "credentials": {
+        "whatsAppTriggerApi": {
+          "id": "kiSJ5hAiaJbvmZdD",
+          "name": "MekaV2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "924750527393436",
+        "recipientPhoneNumber": "={{ $('WhatsApp Trigger').item.json.messages[0].from }}",
+        "textBody": "={{ $json.caption || $json.message }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        176,
+        1200
+      ],
+      "id": "e96c718a-a857-49f7-a444-2430f1867933",
+      "name": "Send message",
+      "webhookId": "4b0295ce-8197-4a1d-a9e3-67277a301999",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "oLXG4ulCbAoXO55r",
+          "name": "MekaV2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash-lite",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        -3568,
+        1440
+      ],
+      "id": "afdd9c88-180f-4508-8e09-d32e14bdf441",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "mvnkwStU5YqKZUsg",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "=https://graph.facebook.com/v24.0/{{ $('WhatsApp Trigger').item.json.messages[0].context.referred_product.catalog_id }}/products",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "access_token",
+              "value": "EAAm5QZAL1oqwBQoEbLX1UNowYuv0aE0JJ8s4oBgsoWWIP84blUynVYVVLIUZABYyRx0ypLvkOMNu5HqGgJukCshhW96gt3VcB2wioJsevhLVuQ7PmM964soJZAFD8l5qBqEzeSbhnXn72Sa4PZBeQ2gRLjsyi7HfP9cPR5KkHlRgNjD33cVv7TxDlQL87kFXQTj5P1fKJqkyi5QHQZA536XMYxnKhTlJzKiIINMvegVIuhvZBkSttwryZCE7ZAq14vhzIs0m1XasWPbEXeksZCmnyW2I5xwZDZD"
+            },
+            {
+              "name": "limit",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -4816,
+        864
+      ],
+      "id": "5cc70d96-daea-41ec-8595-b995b1d511f6",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *,\n       similarity(name, $1) AS score\nFROM products\nWHERE name % $1\nORDER BY score DESC\nLIMIT 1;\n",
+        "options": {
+          "queryReplacement": "={{ $json.name }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -4368,
+        864
+      ],
+      "id": "44866271-fffa-4f23-a021-0301b211f2c1",
+      "name": "Execute a SQL query1",
+      "credentials": {
+        "postgres": {
+          "id": "14esMlHhxNpVKViJ",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ \n  $json.data.find(p => \n    p.retailer_id === $('WhatsApp Trigger').item.json.messages[0].context.referred_product.product_retailer_id\n  ) \n}}",
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -4592,
+        864
+      ],
+      "id": "954fd297-ac5f-46f6-b147-deb4bce17434",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "9e720247-cfee-4c84-8673-de48555660b4",
+              "name": "data",
+              "value": "={ \n  user_message: {{ $('WhatsApp Trigger').item.json.messages[0].text.body }},\n  product: {\n    sku_id: {{ $json.sku_id }},\n    product_code: {{ $json.product_code }},\n    name: {{ $json.name }},\n    selling_price: {{ $json.selling_price }},\n    mrp: {{ $json.mrp }},\n    availability: {{ $json.quantity.toBoolean() }},\n    product_url: {{ $json.product_url }},\n    colour: {{ $json.colour }},\n    description: {{ $json.description }},\n    material: {{ $json.attr_material }},\n    durability: {{ $json.attr_durability }},\n    Made in: {{ $json.attr_country_of_origin }}\n    ]\n  }\n}\n",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "dotNotation": false
+        }
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -4144,
+        864
+      ],
+      "id": "88285ea7-120f-4292-8a87-279ebe282350",
+      "name": "edit"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "33d0657c-0f76-454d-9d0d-decce79aeeb8",
+              "name": "data",
+              "value": "={{ $('WhatsApp Trigger').item.json.messages[0].text.body }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -4800,
+        1168
+      ],
+      "id": "bbf9342c-55ed-4665-9742-b8468c31173f",
+      "name": "Edit Fields1"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "53799713-71a0-4c40-868e-144ce11bafa6",
+                    "leftValue": "={{ $json.messages[0].context.referred_product }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "string",
+                      "operation": "exists",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "referred"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "0fb47fca-ceea-4192-8323-a3fb2b9f2e87",
+                    "leftValue": "={{ $('WhatsApp Trigger').item.json.messages[0].type }}",
+                    "rightValue": "order",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "order"
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.3,
+      "position": [
+        -5216,
+        1344
+      ],
+      "id": "b7106f10-b952-4c2c-94b7-57c058d2ef1c",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * ROBUST AI OUTPUT PARSER\n * Handles all edge cases from AI Agent output\n */\n\n// 1️⃣ Try multiple ways to get the raw output\nlet raw = null;\ntry {\n  raw = $json.output || $json.text || $json.content || $json.message || $json.response;\n} catch (e) {\n  // fallback\n}\n\n// If still null, try accessing the input directly\nif (!raw) {\n  try {\n    const inputItem = $input.first();\n    if (inputItem && inputItem.json) {\n      raw = inputItem.json.output || inputItem.json.text || inputItem.json.content;\n    }\n  } catch (e) {\n    // continue\n  }\n}\n\n// 2️⃣ If no raw output found, return safe fallback\nif (!raw || typeof raw !== 'string') {\n  return [{\n    json: {\n      intent: 'main_menu',\n      query: null,\n      reply: 'I could not understand that. How can I help you?',\n      context_aware: false,\n      previous_topic: null,\n      _parse_error: 'No output field found'\n    }\n  }];\n}\n\n// 3️⃣ Clean the raw string\nlet text = raw;\n\n// Remove escaped newlines and quotes\ntext = text.replace(/\\\\n/g, '\\n').replace(/\\\\\"/g, '\"');\n\n// Remove markdown code fences (```json ... ``` or ``` ... ```)\ntext = text.replace(/```json\\s*/gi, '').replace(/```\\s*/g, '');\n\n// Remove leading 'json' word (case insensitive)\ntext = text.replace(/^json\\s*/i, '').trim();\n\n// Remove any leading/trailing whitespace and newlines\ntext = text.trim();\n\n// 4️⃣ Find JSON object boundaries\nconst start = text.indexOf('{');\nconst end = text.lastIndexOf('}');\n\nif (start === -1 || end === -1 || start >= end) {\n  return [{\n    json: {\n      intent: 'main_menu',\n      query: null,\n      reply: 'I could not process that. Please try again.',\n      context_aware: false,\n      previous_topic: null,\n      _parse_error: 'No valid JSON object found',\n      _raw_preview: text.substring(0, 200)\n    }\n  }];\n}\n\nlet jsonString = text.slice(start, end + 1);\n\n// 5️⃣ Additional cleanup for common issues\n// Remove control characters except newlines and tabs\njsonString = jsonString.replace(/[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]/g, '');\n\n// Fix common JSON issues\njsonString = jsonString.replace(/,\\s*}/g, '}');  // trailing comma before }\njsonString = jsonString.replace(/,\\s*]/g, ']');  // trailing comma before ]\n\n// 6️⃣ Parse JSON with multiple attempts\nlet parsed = null;\n\n// Attempt 1: Direct parse\ntry {\n  parsed = JSON.parse(jsonString);\n} catch (e1) {\n  // Attempt 2: Try fixing escaped characters\n  try {\n    const fixed = jsonString\n      .replace(/\\\\'/g, \"'\")\n      .replace(/\\\\\\//g, '/');\n    parsed = JSON.parse(fixed);\n  } catch (e2) {\n    // Attempt 3: Try extracting nested JSON\n    try {\n      const innerStart = jsonString.indexOf('{', 1);\n      if (innerStart > 0) {\n        const innerEnd = jsonString.lastIndexOf('}', jsonString.length - 2);\n        if (innerEnd > innerStart) {\n          parsed = JSON.parse(jsonString.slice(innerStart, innerEnd + 1));\n        }\n      }\n    } catch (e3) {\n      // All attempts failed\n    }\n  }\n}\n\n// 7️⃣ If parsing failed, return safe fallback\nif (!parsed) {\n  return [{\n    json: {\n      intent: 'main_menu',\n      query: null,\n      reply: 'Something went wrong processing your message. Please try again.',\n      context_aware: false,\n      previous_topic: null,\n      _parse_error: 'JSON parse failed after all attempts',\n      _raw_preview: jsonString.substring(0, 300)\n    }\n  }];\n}\n\n// 8️⃣ Return clean parsed result\nreturn [{\n  json: {\n    intent: parsed.intent || 'main_menu',\n    query: parsed.query || null,\n    reply: parsed.reply || 'How can I help you?',\n    context_aware: parsed.context_aware || false,\n    previous_topic: parsed.previous_topic || null,\n    // Pass through other fields that may be needed\n    filters: parsed.filters || null,\n    customer_details: parsed.customer_details || null,\n    product_details: parsed.product_details || null,\n    order_details: parsed.order_details || null\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -3056,
+        1168
+      ],
+      "id": "8ac58cf5-a6e2-4238-8922-b971e770d021",
+      "name": "Code in JavaScript",
+      "retryOnFail": true,
+      "maxTries": null,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "924750527393436",
+        "recipientPhoneNumber": "={{ $('WhatsApp Trigger').item.json.messages[0].from }}",
+        "textBody": "Hi 👋 Welcome to MEKA Jewelry.\n\nHow can I help today?\n1. Customer support\n2. Order & returns\n3. Browse products\n4. Speak with someone\n\nReply with 1, 2, 3 or 4.\n",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -2336,
+        1744
+      ],
+      "id": "733813d6-bfe7-411f-8fa6-ffaa2f502398",
+      "name": "Send Menu",
+      "webhookId": "235fea94-5f96-4ee7-b652-6e38338a5395",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "oLXG4ulCbAoXO55r",
+          "name": "MekaV2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "additionalFields": {
+          "billingAddressUi": {
+            "billingAddressValues": {
+              "firstName": "={{ $json.customer.first_name }}",
+              "lastName": "={{ $json.customer.last_name }}",
+              "company": "={{ $json.billing_address.company }}",
+              "country": "={{ $json.billing_address.country }}",
+              "address1": "={{ $json.billing_address.address1 }}",
+              "address2": "={{ $json.billing_address.address2 }}",
+              "city": "={{ $json.billing_address.city }}",
+              "province": "={{ $json.billing_address.province }}",
+              "zip": "={{ $json.billing_address.zip }}",
+              "phone": "={{ $json.customer.phone }}"
+            }
+          },
+          "email": "={{ $json.customer.email }}",
+          "sendFulfillmentReceipt": true,
+          "sendReceipt": true,
+          "shippingAddressUi": {
+            "shippingAddressValues": {
+              "firstName": "={{ $json.customer.first_name }}",
+              "lastName": "={{ $json.customer.last_name }}",
+              "company": "={{ $json.billing_address.company }}",
+              "country": "={{ $json.billing_address.country }}",
+              "address1": "={{ $json.billing_address.address1 }}",
+              "address2": "={{ $json.billing_address.address2 }}",
+              "city": "={{ $json.billing_address.city }}",
+              "province": "={{ $json.billing_address.province }}",
+              "zip": "={{ $json.billing_address.zip }}",
+              "phone": "={{ $json.customer.phone }}"
+            }
+          }
+        },
+        "limeItemsUi": {
+          "lineItemValues": [
+            {
+              "productId": "={{ $json.line_items[0].title }}",
+              "title": "={{ $json.line_items[0].title }}",
+              "price": "={{ $json.line_items[0].price }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.shopify",
+      "typeVersion": 1,
+      "position": [
+        -784,
+        2288
+      ],
+      "id": "b7c54444-33f8-4ae3-8fd2-16434a24cd3d",
+      "name": "Create an order",
+      "credentials": {
+        "shopifyOAuth2Api": {
+          "id": "13wlCbDZTy7mrvCs",
+          "name": "Shopify Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ca25599e-7de5-4e13-a67e-589e10d1963c",
+              "leftValue": "={{ $json[\"?column?\"] }}",
+              "rightValue": "1",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            },
+            {
+              "id": "34be76ac-8bb2-4562-84ee-684d9f7e4e02",
+              "leftValue": "={{ $json[\"?column?\"] }}",
+              "rightValue": "0",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -5408,
+        1376
+      ],
+      "id": "524d3676-43b8-4752-88fc-537d6ada9dd6",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT 1\nFROM meka_chat_memory\nWHERE session_id = $1\nLIMIT 1;\n",
+        "options": {
+          "queryReplacement": "={{ $json.contacts[0].wa_id }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -5616,
+        1376
+      ],
+      "id": "14972c18-aaf5-4846-8e4e-c4fcf5d97072",
+      "name": "Execute a SQL query3",
+      "credentials": {
+        "postgres": {
+          "id": "14esMlHhxNpVKViJ",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "924750527393436",
+        "recipientPhoneNumber": "={{ $('WhatsApp Trigger').item.json.messages[0].from }}",
+        "textBody": "={{ $json.reply }}\nchoose an option:\n1. Track my order\n2. Cancel an order\n3. Return / refund\n4. Update my order\n5. Back to main menu\n\nReply with 1, 2, 3, 4 or 5.",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -2432,
+        928
+      ],
+      "id": "0cba2dc1-eb40-4dfe-a40d-420349bcc24e",
+      "name": "Order Menu",
+      "webhookId": "235fea94-5f96-4ee7-b652-6e38338a5395",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "oLXG4ulCbAoXO55r",
+          "name": "MekaV2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "924750527393436",
+        "recipientPhoneNumber": "={{ $('WhatsApp Trigger').item.json.messages[0].from }}",
+        "textBody": "={{ $json.reply }} \nchoose an option:\n1. Browse by category\n2. Search for a product\n3. Get recommendations\n4. Back to main menu\n\nReply with 1, 2, 3 or 4.",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -2432,
+        1088
+      ],
+      "id": "c9bd5a41-f557-4df4-9ff1-7f5be39a7a5a",
+      "name": "Product Menu",
+      "webhookId": "235fea94-5f96-4ee7-b652-6e38338a5395",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "oLXG4ulCbAoXO55r",
+          "name": "MekaV2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "order_menu",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "e414d4b5-0785-4b12-a6ba-c8f27f27989c"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "order_menu"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "9ae87efd-2099-4ad3-9afc-e439466c84ae",
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "product_menu",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "product_menu"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "d51e052e-731d-4bd9-b13f-087c9df32453",
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "main_menu",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "menu"
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Fallback"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.3,
+      "position": [
+        -2800,
+        1136
+      ],
+      "id": "256790dc-99e5-4b8d-a6a5-39a51d62f88a",
+      "name": "Menu switch"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "category_browse",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "f5364ab6-9723-403b-bbfb-313610de485b"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "category_browse"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "product_search",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "fbda667a-f36d-490a-a85f-d5dd6aec17c0"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "product_search"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "customer_support",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "40e82bc1-f05f-4b53-b033-02fd47248061"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "customer_support"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "human",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "16299346-7982-4f44-839a-d4dc4fdeff14"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "human"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "dc470de9-006a-4f00-a6ca-046ac14e2948",
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "recommend_done",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "recommend_done"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "99aa3dc3-817f-4dbc-8518-353c967cbcfb",
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "order_initiated",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "order_initiated"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "df9b2291-145a-42b2-991a-f5d08ad4c1d4",
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "order_place",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "order_place"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "8403b6cd-8c1c-4a82-ba53-357160437ccb",
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "order_track",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "order_track"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "a42e77cc-f2e4-4c20-be08-6bf97b17c42c",
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "order_cancel",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "order_cancel"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "5b0e799c-2234-4e02-91a6-e246b6dc7a88",
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "order_update",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "order_update"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "62780387-03a7-4bd4-98a0-aead69ca7a66",
+                    "leftValue": "={{ $json.intent }}",
+                    "rightValue": "order_return",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "order_return"
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.3,
+      "position": [
+        -1984,
+        1088
+      ],
+      "id": "cb8eb5c5-b53b-4463-92e2-15318d3e8031",
+      "name": "Action switch"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{\n  ...$json,\n  query: $json.query\n    ?.toLowerCase()\n    .replace(/jewellery|jewelry|items|products/g, '')\n    .trim()\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1424,
+        912
+      ],
+      "id": "17c84399-d550-42d7-8cb5-92a3969bff59",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "924750527393436",
+        "recipientPhoneNumber": "={{ $('WhatsApp Trigger').item.json.messages[0].from }}",
+        "textBody": "Great choice! To place your order, please share the following details:\n\n1. First Name:\n2. Last Name\n3. Email:\n4. Phone Number:\n5. Address Line 1:\n6. City:\n7. State:\n8. Pincode:\n\nOptional (you may skip):\n8. Company Name:\n9. Address Line 2:\n10. Quantity (default 1):\n11. Is shipping address same as billing? (Yes/No)\n\nYou can reply in one message.\n",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        176,
+        1392
+      ],
+      "id": "2d88dbc3-10ca-4f9b-8e8e-389edcea99e9",
+      "name": "Order_details",
+      "webhookId": "235fea94-5f96-4ee7-b652-6e38338a5395",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "oLXG4ulCbAoXO55r",
+          "name": "MekaV2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * ORDER PLACE – FINAL NORMALIZER\n * Source: AI Agent1 → json.output (STRING | OBJECT)\n * Supports:\n * - first_name + last_name (NEW)\n * - legacy name (BACKWARD COMPATIBLE)\n * - full validation\n * - Shopify-ready payload\n */\n\n// 1️⃣ Read AI output\nconst raw = $('AI Agent1').first().json.output;\n\n// 2️⃣ Parse safely\nlet parsed;\ntry {\n  parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;\n} catch (e) {\n  return [{\n    json: {\n      intent: \"order_initiated\",\n      ready_for_order: false,\n      reply: \"Something went wrong reading your order. Please resend your details.\"\n    }\n  }];\n}\n\n// 3️⃣ Extract sections safely\nconst d = parsed.customer_details ?? {};\nconst p = parsed.product_details ?? {};\nconst missing = [];\n\n// 4️⃣ Normalize name handling (NEW LOGIC)\nconst firstName = d.first_name ?? null;\nconst lastName  = d.last_name ?? null;\nconst fullName =\n  firstName && lastName\n    ? `${firstName} ${lastName}`\n    : d.name ?? null;\n\n// 5️⃣ Mandatory customer checks\nif (!firstName) missing.push(\"First Name\");\nif (!lastName) missing.push(\"Last Name\");\nif (!d.email) missing.push(\"Email\");\nif (!d.phone) missing.push(\"Phone Number\");\nif (!d.address) missing.push(\"Address\");\nif (!d.city) missing.push(\"City\");\nif (!d.state) missing.push(\"State\");\nif (!d.pincode) missing.push(\"Pincode\");\n\n// 6️⃣ Mandatory product checks\nif (!p.sku_id) missing.push(\"Product SKU\");\nif (!p.name) missing.push(\"Product Name\");\nif (p.selling_price == null) missing.push(\"Product Price\");\n\n// 7️⃣ If anything missing → ask user\nif (missing.length > 0) {\n  return [{\n    json: {\n      intent: \"order_initiated\",\n      ready_for_order: false,\n      missing_fields: missing,\n      reply:\n        \"Please share the following details to proceed:\\n\" +\n        missing.map(f => `• ${f}`).join(\"\\n\")\n    }\n  }];\n}\n\n// 8️⃣ Everything present → ready for Shopify\nreturn [{\n  json: {\n    intent: \"order_place\",\n    ready_for_order: true,\n\n    customer: {\n      name: fullName,\n      first_name: firstName,\n      last_name: lastName,\n      email: d.email,\n      phone: d.phone\n    },\n\n    billing_address: {\n      address1: d.address,\n      address2: d.address_line_2 ?? null,\n      city: d.city,\n      province: d.state,\n      zip: d.pincode,\n      country: \"India\",\n      company: d.company ?? null\n    },\n\n    shipping_same_as_billing: d.shipping_same_as_billing !== false,\n\n    line_items: [\n      {\n        sku: p.sku_id,\n        title: p.name,\n        price: p.selling_price,\n        quantity: d.quantity ?? 1\n      }\n    ],\n\n    product_meta: {\n      product_code: p.product_code ?? null,\n      mrp: p.mrp ?? null,\n      colour: p.colour ?? null,\n      description: p.description ?? null,\n      product_url: p.product_url ?? null\n    }\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1232,
+        2192
+      ],
+      "id": "bda8831e-7578-446e-aebb-5a9e55d3a7ee",
+      "name": "Code in JavaScript2"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9a1c78ad-5846-464b-b1b4-8211c9f81baa",
+              "leftValue": "={{ $json.ready_for_order }}",
+              "rightValue": "false",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -1008,
+        2192
+      ],
+      "id": "b23cc139-0ebc-47ce-a177-b08ea3a851e3",
+      "name": "If1"
+    },
+    {
+      "parameters": {
+        "url": "=https://graph.facebook.com/v24.0/{{ $('WhatsApp Trigger').item.json.messages[0].order.catalog_id }}/products",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "access_token",
+              "value": "EAAm5QZAL1oqwBQoZBvpi1MQmlTHMsExlquZCMxpyveLVw7PNGYnBjkJZBJXVZBBNw9S6sXxYKUyFuxUIXDJUl7fInciX6brc5Dir1MKRzq94mIx8KmNbjZCRIC6peuO7vVbZA35wXmNUqLZAnWBsvCF4aBTP5uj7BMNBBcRrx7ZAYlVfvXnxrQ84nohZCct2EAM1KasZAaWxgzFgSWIKddCmxCkHGcmRLdzOK0kyBz5ZC4uexTqeIiCFgDurZAggrjACozdg7tzwLrIl89mUXucyE2D8PkKxe"
+            },
+            {
+              "name": "limit",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -4800,
+        1600
+      ],
+      "id": "2de0d10d-3699-46fc-b500-edf539f1ab3b",
+      "name": "HTTP Request2"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *,\n       similarity(name, $1) AS score\nFROM products\nWHERE name % $1\nORDER BY score DESC\nLIMIT 1;\n",
+        "options": {
+          "queryReplacement": "={{ $json.name }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -4352,
+        1600
+      ],
+      "id": "04ec532b-6b09-40f9-8347-9a2bab8f0e6d",
+      "name": "Execute a SQL query4",
+      "credentials": {
+        "postgres": {
+          "id": "14esMlHhxNpVKViJ",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ \n  $json.data.find(p => \n    p.retailer_id === $('WhatsApp Trigger').item.json.messages[0].order.product_items[0].product_retailer_id\n  ) \n}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -4576,
+        1600
+      ],
+      "id": "94800c76-15ec-488b-8f62-58672569b9bf",
+      "name": "Edit Fields3"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "9e720247-cfee-4c84-8673-de48555660b4",
+              "name": "data",
+              "value": "={ \n  product: {\n    sku_id: {{ $json.sku_id }},\n    product_code: {{ $json.product_code }},\n    name: {{ $json.name }},\n    selling_price: {{ $json.selling_price }},\n    mrp: {{ $json.mrp }},\n    availability: {{ $json.quantity.toBoolean() }},\n    product_url: {{ $json.product_url }},\n    images: [\n      {{ $json.image_1 }},\n      {{ $json.image_2 }},\n      {{ $json.image_3 }}\n    ]\n  }\n}\n",
+              "type": "string"
+            },
+            {
+              "id": "a7793056-1fec-426f-a147-1be5274099bf",
+              "name": "SKU",
+              "value": "={{ $json.product_code }}",
+              "type": "string"
+            },
+            {
+              "id": "4b356d4d-b82b-4ebc-8b78-e6a44c532c63",
+              "name": "name",
+              "value": "={{ $json.name }}",
+              "type": "string"
+            },
+            {
+              "id": "3fc27970-0837-4bfe-8386-550516544dab",
+              "name": "price",
+              "value": "={{ $json.selling_price }}",
+              "type": "string"
+            },
+            {
+              "id": "8da78487-e0a2-4660-ac73-a4ae60a1e1aa",
+              "name": "order_initiated",
+              "value": "yes",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "dotNotation": false
+        }
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -4112,
+        1600
+      ],
+      "id": "23092cf1-eddc-48f0-a5aa-fd78fb83e09a",
+      "name": "edit2"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9f88d20a-6a9d-4b92-b1bf-93fc7a89c2fe",
+              "leftValue": "={{ $('WhatsApp Trigger').item.json.messages[0].order }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -5056,
+        1616
+      ],
+      "id": "c85b352d-42f2-4275-9d66-951883471182",
+      "name": "If2"
+    },
+    {
+      "parameters": {
+        "url": "=https://graph.facebook.com/v24.0/{{ $json.messages[0].order.catalog_id }}/products",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "access_token",
+              "value": "EAAm5QZAL1oqwBQtyMWpkg8lkadH4xo51ZBvrNb9mz3ChZBt1CIDybUfE6qOf7ZCKpYtblSz7Vnh5yQtqITKACqanCqsfneJwu0Dy77qBM2jryDZC4dpZA7TBlVXGKpZCdP8xRM72TNJoUncIk6FDhN7hR1XzJhfH2c8rVQJLLpTQwaBMUJOBnpCPuycYhlfQ5N8wwnMrVYEZARTPm3doh7F9qVZCjx6jPduZC2RDhFy7kZB7rRKqZCtwycSZC6smce4fBjZAzcQZAZASADzNxhHrjT6ZC1q4HeV5a"
+            },
+            {
+              "name": "limit",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -5184,
+        2928
+      ],
+      "id": "e60a08ad-2852-47a0-8f35-ec1b4c82b805",
+      "name": "HTTP Request1",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT *,\n       similarity(name, $1) AS score\nFROM products\nWHERE name % $1\nORDER BY score DESC\nLIMIT 1;\n",
+        "options": {
+          "queryReplacement": "={{ $json.name }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -4736,
+        2928
+      ],
+      "id": "104163ae-78cc-4970-a0e0-67b9ccaa01a0",
+      "name": "Execute a SQL query2",
+      "credentials": {
+        "postgres": {
+          "id": "14esMlHhxNpVKViJ",
+          "name": "Postgres account"
+        }
+      },
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ \n  $json.data.find(p => \n    p.retailer_id === $('WhatsApp Trigger').item.json.messages[0].order.product_items[0].product_retailer_id\n  ) \n}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -4960,
+        2928
+      ],
+      "id": "044bcdeb-0809-4edc-8744-0df4b9f72a67",
+      "name": "Edit Fields2",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "9e720247-cfee-4c84-8673-de48555660b4",
+              "name": "data",
+              "value": "={ \n  user_message: {{ $('WhatsApp Trigger').item.json.messages[0].text.body }},\n  product: {\n    sku_id: {{ $json.sku_id }},\n    product_code: {{ $json.product_code }},\n    name: {{ $json.name }},\n    selling_price: {{ $json.selling_price }},\n    mrp: {{ $json.mrp }},\n    availability: {{ $json.quantity.toBoolean() }},\n    product_url: {{ $json.product_url }},\n    images: [\n      {{ $json.image_1 }},\n      {{ $json.image_2 }},\n      {{ $json.image_3 }}\n    ]\n  }\n}\n",
+              "type": "string"
+            },
+            {
+              "id": "a7793056-1fec-426f-a147-1be5274099bf",
+              "name": "SKU",
+              "value": "={{ $json.product_code }}",
+              "type": "string"
+            },
+            {
+              "id": "4b356d4d-b82b-4ebc-8b78-e6a44c532c63",
+              "name": "name",
+              "value": "={{ $json.name }}",
+              "type": "string"
+            },
+            {
+              "id": "3fc27970-0837-4bfe-8386-550516544dab",
+              "name": "price",
+              "value": "={{ $json.selling_price }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "dotNotation": false
+        }
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -4512,
+        2928
+      ],
+      "id": "1c9c1c24-1ff2-47f7-90de-53103647495a",
+      "name": "edit1",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "topic": "orders/create"
+      },
+      "type": "n8n-nodes-base.shopifyTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1584,
+        2560
+      ],
+      "id": "944244ac-32c2-4f0d-8247-cd8efeb055ef",
+      "name": "Shopify Trigger",
+      "webhookId": "a7982919-6479-4392-84d1-02bee4f61d2d",
+      "credentials": {
+        "shopifyOAuth2Api": {
+          "id": "13wlCbDZTy7mrvCs",
+          "name": "Shopify Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "924750527393436",
+        "recipientPhoneNumber": "=91{{ $json.shipping_address.phone }}",
+        "textBody": "=Your Order for  {{ $json.line_items[0].title }} has been placed\nAmount{{ $json.line_items[0].price_set.shop_money.amount }}{{ $json.line_items[0].price_set.shop_money.currency_code }}\nOrder ID {{ $json.id }}\nOrder status url\n{{ $json.order_status_url }}\n\nThank you for shopping with Meka",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -1344,
+        2560
+      ],
+      "id": "5cc53793-57ba-4c64-91df-0b10bdea6798",
+      "name": "Send message1",
+      "webhookId": "7a81627f-4e37-46e3-8cac-7d943dab910a",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "oLXG4ulCbAoXO55r",
+          "name": "MekaV2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## wait for 1.5 mins \n**Double click**",
+        "height": 256,
+        "width": 800
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -1920,
+        2496
+      ],
+      "typeVersion": 1,
+      "id": "4029656e-7aa6-4650-aa74-29c8a6afe9d5",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "operation": "delete",
+        "orderId": "={{ $json.order_id }}"
+      },
+      "type": "n8n-nodes-base.shopify",
+      "typeVersion": 1,
+      "position": [
+        -720,
+        1568
+      ],
+      "id": "d662e785-2fe7-4bb2-988a-6d937d53d8fb",
+      "name": "Delete an order",
+      "credentials": {
+        "shopifyOAuth2Api": {
+          "id": "13wlCbDZTy7mrvCs",
+          "name": "Shopify Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "operation": "get",
+        "orderId": "={{ $json.order_id }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.shopify",
+      "typeVersion": 1,
+      "position": [
+        -736,
+        1392
+      ],
+      "id": "88645893-984d-4254-8d6a-5c6c6ceab99e",
+      "name": "Get an order",
+      "credentials": {
+        "shopifyOAuth2Api": {
+          "id": "13wlCbDZTy7mrvCs",
+          "name": "Shopify Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "operation": "update",
+        "orderId": "={{ $json.order_id }}",
+        "updateFields": {
+          "email": "={{ $json.email }}",
+          "shippingAddressUi": {
+            "shippingAddressValues": {
+              "firstName": "={{ $json.shipping_address.first_name }}",
+              "lastName": "={{ $json.shipping_address.last_name }}",
+              "company": "={{ $json.shipping_address.company }}",
+              "country": "={{ $json.shipping_address.country }}",
+              "address1": "={{ $json.shipping_address.address1 }}",
+              "address2": "={{ $json.shipping_address.address2 }}",
+              "city": "={{ $json.shipping_address.city }}",
+              "province": "={{ $json.shipping_address.province }}",
+              "zip": "={{ $json.shipping_address.zip }}",
+              "phone": "={{ $json.shipping_address.phone }}"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.shopify",
+      "typeVersion": 1,
+      "position": [
+        -112,
+        1968
+      ],
+      "id": "8f1c0d37-3a11-4ee4-b74e-8e322ed00ab3",
+      "name": "Update an order",
+      "credentials": {
+        "shopifyOAuth2Api": {
+          "id": "13wlCbDZTy7mrvCs",
+          "name": "Shopify Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * ORDER TRACK - Parse order_id from AI Agent output\n * Checks if order_id exists, outputs for If node routing\n */\n \n// 1️⃣ Read AI output\nconst raw = $('AI Agent1').first().json.output;\n \n// 2️⃣ Parse safely\nlet parsed;\ntry {\n  let text = raw;\n  text = text.replace(/\\\\n/g, '\\n').replace(/\\\\\"/g, '\"');\n  text = text.replace(/^json\\s*/i, '').trim();\n  const start = text.indexOf('{');\n  const end = text.lastIndexOf('}');\n  if (start === -1 || end === -1) {\n    throw new Error(\"No valid JSON\");\n  }\n  parsed = JSON.parse(text.slice(start, end + 1));\n} catch (e) {\n  return [{\n    json: {\n      has_order_id: false,\n      order_id: null,\n      reply: \"Something went wrong. Please try again.\",\n      error: e.message\n    }\n  }];\n}\n \n// 3️⃣ Extract order_details\nconst orderDetails = parsed.order_details ?? {};\nconst orderId = orderDetails.order_id ?? null;\n \n// 4️⃣ Check if order_id exists\nconst hasOrderId = orderId !== null && orderId !== '' && orderId !== undefined;\n \n// 5️⃣ Return result for If node\nreturn [{\n  json: {\n    has_order_id: hasOrderId,\n    order_id: orderId,\n    reply: parsed.reply,\n    intent: parsed.intent\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1536,
+        1296
+      ],
+      "id": "6d44179e-6f07-4501-8f7d-f61d7000a565",
+      "name": "Code in JavaScript3"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a523b2e3-6820-484c-8953-3842657e4939",
+              "leftValue": "={{ $json.has_order_id }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -1344,
+        1296
+      ],
+      "id": "fcc7ea66-2f48-4f94-9135-cf069293cb74",
+      "name": "If3"
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "924750527393436",
+        "recipientPhoneNumber": "={{ $('WhatsApp Trigger').item.json.contacts[0].wa_id }}",
+        "textBody": "={{ $json.reply }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -560,
+        1776
+      ],
+      "id": "b45087b2-8f29-4daf-a6e6-492958b51dc8",
+      "name": "Send message2",
+      "webhookId": "7a81627f-4e37-46e3-8cac-7d943dab910a",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "oLXG4ulCbAoXO55r",
+          "name": "MekaV2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * ORDER CANCEL - Parse order_id from AI Agent output\n * Checks if order_id exists, outputs for If node routing\n */\n \n// 1️⃣ Read AI output\nconst raw = $('AI Agent1').first().json.output;\n \n// 2️⃣ Parse safely\nlet parsed;\ntry {\n  let text = raw;\n  text = text.replace(/\\\\n/g, '\\n').replace(/\\\\\"/g, '\"');\n  text = text.replace(/^json\\s*/i, '').trim();\n  const start = text.indexOf('{');\n  const end = text.lastIndexOf('}');\n  if (start === -1 || end === -1) {\n    throw new Error(\"No valid JSON\");\n  }\n  parsed = JSON.parse(text.slice(start, end + 1));\n} catch (e) {\n  return [{\n    json: {\n      has_order_id: false,\n      order_id: null,\n      reply: \"Something went wrong. Please try again.\",\n      error: e.message\n    }\n  }];\n}\n \n// 3️⃣ Extract order_details\nconst orderDetails = parsed.order_details ?? {};\nconst orderId = orderDetails.order_id ?? null;\n \n// 4️⃣ Check if order_id exists\nconst hasOrderId = orderId !== null && orderId !== '' && orderId !== undefined;\n \n// 5️⃣ Return result for If node\nreturn [{\n  json: {\n    has_order_id: hasOrderId,\n    order_id: orderId,\n    reply: parsed.reply,\n    intent: parsed.intent\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1536,
+        1456
+      ],
+      "id": "8be4c62d-bfd6-4451-8c2c-6ea2675c98c6",
+      "name": "Code in JavaScript4"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a523b2e3-6820-484c-8953-3842657e4939",
+              "leftValue": "={{ $json.has_order_id }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -1344,
+        1456
+      ],
+      "id": "291ad2a1-4207-4510-8a3a-b84d4fd89f77",
+      "name": "If4"
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * ORDER UPDATE - Parser\n */\n \nconst raw = $('AI Agent1').first().json.output;\n \nlet parsed;\ntry {\n  let text = raw;\n  text = text.replace(/\\\\n/g, '\\n').replace(/\\\\\"/g, '\"');\n  text = text.replace(/^json\\s*/i, '').trim();\n  const start = text.indexOf('{');\n  const end = text.lastIndexOf('}');\n  if (start === -1 || end === -1) throw new Error(\"No valid JSON\");\n  parsed = JSON.parse(text.slice(start, end + 1));\n} catch (e) {\n  return [{\n    json: {\n      has_order_id: false,\n      has_update_fields: false,\n      ready_for_update: false,\n      order_id: null,\n      update_fields: null,\n      reply: \"Something went wrong. Please try again.\"\n    }\n  }];\n}\n \nconst orderDetails = parsed.order_details ?? {};\nconst orderId = orderDetails.order_id ?? null;\nconst updateFields = orderDetails.update_fields ?? null;\n \nconst hasOrderId = orderId !== null && orderId !== '';\n \n// Check if any update field has a value\nlet hasUpdateFields = false;\nif (updateFields) {\n  hasUpdateFields = Object.values(updateFields).some(v => v !== null && v !== '');\n}\n \nconst readyForUpdate = hasOrderId && hasUpdateFields;\n \nreturn [{\n  json: {\n    has_order_id: hasOrderId,\n    has_update_fields: hasUpdateFields,\n    ready_for_update: readyForUpdate,\n    order_id: orderId,\n    update_fields: updateFields,\n    reply: parsed.reply,\n    intent: parsed.intent\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1536,
+        1616
+      ],
+      "id": "cac9ad9d-08ae-44cc-92b9-6ed23ac577db",
+      "name": "Code in JavaScript5"
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "924750527393436",
+        "recipientPhoneNumber": "={{ $('WhatsApp Trigger').item.json.contacts[0].wa_id }}",
+        "textBody": "=You can check you order status from here\n{{ $json.order_status_url }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -480,
+        1392
+      ],
+      "id": "db06cf73-2a8f-4e06-b971-b7c23f2d4845",
+      "name": "Send message3",
+      "webhookId": "7a81627f-4e37-46e3-8cac-7d943dab910a",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "oLXG4ulCbAoXO55r",
+          "name": "MekaV2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "924750527393436",
+        "recipientPhoneNumber": "={{ $('WhatsApp Trigger').item.json.contacts[0].wa_id }}",
+        "textBody": "=Your order has been succesfully cancelled",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -400,
+        1600
+      ],
+      "id": "64210c19-5ad7-4a41-af47-50ead506a9f9",
+      "name": "Send message4",
+      "webhookId": "7a81627f-4e37-46e3-8cac-7d943dab910a",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "oLXG4ulCbAoXO55r",
+          "name": "MekaV2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "da3c01c9-f0a5-4a4e-a7da-57efa9c19455",
+              "leftValue": "={{ $json.ready_for_update }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -1328,
+        1616
+      ],
+      "id": "db66473e-8ac2-4cbc-89df-031e4c02925d",
+      "name": "If5"
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "operation": "get",
+        "orderId": "={{ $json.order_id }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.shopify",
+      "typeVersion": 1,
+      "position": [
+        -1136,
+        1760
+      ],
+      "id": "0b05c1c5-bcac-48b7-87a3-a4af362baab9",
+      "name": "Get an order1",
+      "credentials": {
+        "shopifyOAuth2Api": {
+          "id": "13wlCbDZTy7mrvCs",
+          "name": "Shopify Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * MERGE ORDER UPDATE\n * Gets current order from Shopify (this node's input)\n * Gets update_fields from Code in JavaScript5\n * Merges them together\n */\n \n// Current order from Shopify (direct input to this node)\nconst currentOrder = $input.first().json;\n \n// Get update_fields from the earlier code node\nconst updateData = $('Code in JavaScript5').first().json;\nconst updateFields = updateData.update_fields || {};\nconst orderId = updateData.order_id;\n \n// Current shipping address from Shopify\nconst currentAddress = currentOrder.shipping_address || {};\n \n// Helper function to get value (new value if exists, else current value)\nconst getValue = (newVal, currentVal) => {\n  // If new value exists and is not null/empty, use it\n  if (newVal !== null && newVal !== undefined && newVal !== '') {\n    return newVal;\n  }\n  // Otherwise use current value\n  return currentVal || '';\n};\n \n// Build merged update object\nconst mergedUpdate = {\n  order_id: orderId,\n  \n  // Email - top level in Shopify order\n  email: getValue(updateFields.email, currentOrder.email),\n  \n  // Shipping address - merge each field individually\n  shipping_address: {\n    first_name: getValue(updateFields.first_name, currentAddress.first_name),\n    last_name: getValue(updateFields.last_name, currentAddress.last_name),\n    company: getValue(updateFields.company, currentAddress.company),\n    address1: getValue(updateFields.address1, currentAddress.address1),\n    address2: getValue(updateFields.address2, currentAddress.address2),\n    city: getValue(updateFields.city, currentAddress.city),\n    province: getValue(updateFields.province, currentAddress.province),\n    zip: getValue(updateFields.zip, currentAddress.zip),\n    country: getValue(updateFields.country, currentAddress.country) || 'India',\n    phone: getValue(updateFields.phone, currentAddress.phone)\n  }\n};\n \nreturn [{\n  json: mergedUpdate\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -528,
+        1984
+      ],
+      "id": "191e3f01-b35c-4f2f-9c46-070899fe8414",
+      "name": "Code in JavaScript6"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "DB: Browse Products": {
+      "main": [
+        [
+          {
+            "node": "Format Product List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DB: Search Products": {
+      "main": [
+        [
+          {
+            "node": "Format Product List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Product List": {
+      "main": [
+        [
+          {
+            "node": "Send message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase Vector Store1": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings OpenAI1": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Supabase Vector Store1",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres Chat Memory1": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute a SQL query": {
+      "main": [
+        [
+          {
+            "node": "Format Product List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp Trigger": {
+      "main": [
+        [
+          {
+            "node": "Execute a SQL query3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Execute a SQL query1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute a SQL query1": {
+      "main": [
+        [
+          {
+            "node": "edit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "edit": {
+      "main": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields1": {
+      "main": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "If2",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Edit Fields1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Menu switch",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AI Agent1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create an order": {
+      "main": [
+        []
+      ]
+    },
+    "Execute a SQL query3": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Menu",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Menu switch": {
+      "main": [
+        [
+          {
+            "node": "Order Menu",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Product Menu",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Menu",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Action switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Action switch": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "DB: Search Products",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Product List",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [],
+        [
+          {
+            "node": "Execute a SQL query",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Order_details",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code in JavaScript2",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code in JavaScript3",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code in JavaScript4",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code in JavaScript5",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "DB: Browse Products",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript2": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "Format Product List",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create an order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request2": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute a SQL query4": {
+      "main": [
+        [
+          {
+            "node": "edit2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields3": {
+      "main": [
+        [
+          {
+            "node": "Execute a SQL query4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If2": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "edit2": {
+      "main": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request1": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute a SQL query2": {
+      "main": [
+        [
+          {
+            "node": "edit1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields2": {
+      "main": [
+        [
+          {
+            "node": "Execute a SQL query2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Shopify Trigger": {
+      "main": [
+        [
+          {
+            "node": "Send message1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript3": {
+      "main": [
+        [
+          {
+            "node": "If3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If3": {
+      "main": [
+        [
+          {
+            "node": "Get an order",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send message2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript4": {
+      "main": [
+        [
+          {
+            "node": "If4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If4": {
+      "main": [
+        [
+          {
+            "node": "Delete an order",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send message2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript5": {
+      "main": [
+        [
+          {
+            "node": "If5",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get an order": {
+      "main": [
+        [
+          {
+            "node": "Send message3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete an order": {
+      "main": [
+        [
+          {
+            "node": "Send message4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If5": {
+      "main": [
+        [
+          {
+            "node": "Get an order1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send message2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get an order1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript6",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript6": {
+      "main": [
+        [
+          {
+            "node": "Update an order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "e245109e-a1a3-4852-8865-5b513d7c5f25",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "019e83d3e3f640dbc03bd06021f8e437a5e5cb8241c93cc53b57960106f88108"
+  },
+  "id": "qjxR4jqZrkuZdYkL",
+  "tags": []
+}
