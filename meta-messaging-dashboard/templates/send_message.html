@@ -1,0 +1,295 @@
+{% extends "base.html" %}
+
+{% block title %}Send Message - Meta Messaging{% endblock %}
+
+{% block content %}
+<div class="d-flex align-items-center mb-4">
+    <a href="{{ url_for('dashboard') }}" class="btn btn-outline-secondary me-3">
+        <i class="bi bi-arrow-left"></i>
+    </a>
+    <div>
+        <h1 class="h3 mb-1">Send Message</h1>
+        <p class="text-muted mb-0">Send a WhatsApp message using your approved templates</p>
+    </div>
+</div>
+
+{% if not connection or not connection.phone_number_id %}
+<div class="alert alert-warning">
+    <i class="bi bi-exclamation-triangle me-2"></i>
+    Please complete your phone number setup first.
+    <a href="{{ url_for('select_business_account') }}" class="alert-link">Complete Setup</a>
+</div>
+{% else %}
+
+<div class="row">
+    <div class="col-lg-8">
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-send me-2"></i>Compose Message
+            </div>
+            <div class="card-body">
+                <form id="sendMessageForm">
+                    <!-- Sender Info (Read-only) -->
+                    <div class="mb-4 p-3 bg-light rounded">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <label class="text-muted small d-block">Sending From</label>
+                                <strong><i class="bi bi-whatsapp text-success me-2"></i>{{ connection.phone_number_display }}</strong>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="text-muted small d-block">Business Account</label>
+                                <strong>{{ connection.meta_user_name or 'WhatsApp Business' }}</strong>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Recipient -->
+                    <div class="mb-4">
+                        <label for="toPhone" class="form-label">
+                            <i class="bi bi-telephone me-1"></i>Recipient Phone Number <span class="text-danger">*</span>
+                        </label>
+                        <div class="input-group">
+                            <span class="input-group-text">+</span>
+                            <input type="text" class="form-control form-control-lg" id="toPhone" name="to_phone"
+                                   placeholder="1234567890 (with country code)" required
+                                   pattern="[0-9]{10,15}">
+                        </div>
+                        <div class="form-text">
+                            Enter the full phone number with country code (e.g., 14155551234 for US)
+                        </div>
+                    </div>
+                    
+                    <!-- Template Selection -->
+                    <div class="mb-4">
+                        <label class="form-label">
+                            <i class="bi bi-file-text me-1"></i>Select Template <span class="text-danger">*</span>
+                        </label>
+                        
+                        {% if templates %}
+                        <div class="row g-3" id="templateSelector">
+                            {% for template in templates %}
+                            <div class="col-md-6">
+                                <div class="template-card" 
+                                     onclick="selectTemplate('{{ template.name }}', '{{ template.language }}', this)"
+                                     data-template="{{ template.name }}"
+                                     data-language="{{ template.language }}">
+                                    <div class="d-flex justify-content-between align-items-start">
+                                        <div>
+                                            <strong>{{ template.name }}</strong>
+                                            <div class="text-muted small">
+                                                <i class="bi bi-globe me-1"></i>{{ template.language }}
+                                                {% if template.category %}
+                                                <span class="ms-2"><i class="bi bi-tag me-1"></i>{{ template.category }}</span>
+                                                {% endif %}
+                                            </div>
+                                        </div>
+                                        <i class="bi bi-check-circle text-success template-check" style="display: none; font-size: 1.25rem;"></i>
+                                    </div>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        
+                        <input type="hidden" id="templateName" name="template_name" required>
+                        <input type="hidden" id="templateLanguage" name="template_language" value="en_US">
+                        {% else %}
+                        <div class="alert alert-warning">
+                            <i class="bi bi-exclamation-triangle me-2"></i>
+                            No approved templates available. Please create and get templates approved in Meta Business Suite.
+                            <a href="https://business.facebook.com/wa/manage/message-templates" target="_blank" class="alert-link">
+                                Create Template
+                            </a>
+                        </div>
+                        {% endif %}
+                    </div>
+                    
+                    <!-- Template Variables (Dynamic) -->
+                    <div class="mb-4" id="variablesSection" style="display: none;">
+                        <label class="form-label">
+                            <i class="bi bi-braces me-1"></i>Template Variables
+                        </label>
+                        <div id="variablesContainer">
+                            <!-- Variables will be dynamically added here -->
+                        </div>
+                        <div class="form-text">
+                            Fill in the values for template variables (if any)
+                        </div>
+                    </div>
+                    
+                    <!-- Submit -->
+                    <div class="d-flex gap-3">
+                        <button type="submit" class="btn btn-whatsapp btn-lg" id="sendButton" {% if not templates %}disabled{% endif %}>
+                            <i class="bi bi-send me-2"></i>Send Message
+                        </button>
+                        <button type="reset" class="btn btn-outline-secondary btn-lg" onclick="resetForm()">
+                            <i class="bi bi-x-circle me-2"></i>Clear
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Help Section -->
+    <div class="col-lg-4">
+        <div class="card mb-4">
+            <div class="card-header">
+                <i class="bi bi-info-circle me-2"></i>How It Works
+            </div>
+            <div class="card-body">
+                <ol class="ps-3 mb-0">
+                    <li class="mb-2">Enter the recipient's phone number with country code</li>
+                    <li class="mb-2">Select an approved message template</li>
+                    <li class="mb-2">Fill in any template variables if required</li>
+                    <li>Click Send Message</li>
+                </ol>
+            </div>
+        </div>
+        
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-lightbulb me-2"></i>Tips
+            </div>
+            <div class="card-body">
+                <ul class="ps-3 mb-0 small">
+                    <li class="mb-2">Phone numbers should include the country code without the + sign</li>
+                    <li class="mb-2">Only approved templates can be used to initiate conversations</li>
+                    <li class="mb-2">Template messages are required for first-time contacts</li>
+                    <li>Messages are delivered instantly via WhatsApp</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Success Modal -->
+<div class="modal fade" id="successModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-body text-center py-5">
+                <div class="mb-4">
+                    <i class="bi bi-check-circle text-success" style="font-size: 4rem;"></i>
+                </div>
+                <h4>Message Sent Successfully!</h4>
+                <p class="text-muted mb-4" id="successMessage">Your message has been sent.</p>
+                <div class="d-flex gap-3 justify-content-center">
+                    <button type="button" class="btn btn-whatsapp" onclick="sendAnother()">
+                        <i class="bi bi-send me-2"></i>Send Another
+                    </button>
+                    <a href="{{ url_for('message_history') }}" class="btn btn-outline-secondary">
+                        <i class="bi bi-clock-history me-2"></i>View History
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let selectedTemplate = null;
+let selectedLanguage = null;
+
+// Check for URL parameters
+const urlParams = new URLSearchParams(window.location.search);
+const preselectedTemplate = urlParams.get('template');
+const preselectedLanguage = urlParams.get('language');
+
+if (preselectedTemplate) {
+    document.querySelectorAll('.template-card').forEach(card => {
+        if (card.dataset.template === preselectedTemplate) {
+            selectTemplate(preselectedTemplate, preselectedLanguage || 'en_US', card);
+        }
+    });
+}
+
+function selectTemplate(name, language, element) {
+    // Remove selection from all cards
+    document.querySelectorAll('.template-card').forEach(card => {
+        card.classList.remove('selected');
+        card.querySelector('.template-check').style.display = 'none';
+    });
+    
+    // Select clicked card
+    element.classList.add('selected');
+    element.querySelector('.template-check').style.display = 'block';
+    
+    // Update hidden fields
+    document.getElementById('templateName').value = name;
+    document.getElementById('templateLanguage').value = language;
+    
+    selectedTemplate = name;
+    selectedLanguage = language;
+}
+
+function resetForm() {
+    selectedTemplate = null;
+    selectedLanguage = null;
+    
+    document.querySelectorAll('.template-card').forEach(card => {
+        card.classList.remove('selected');
+        card.querySelector('.template-check').style.display = 'none';
+    });
+    
+    document.getElementById('templateName').value = '';
+    document.getElementById('templateLanguage').value = 'en_US';
+    document.getElementById('variablesSection').style.display = 'none';
+}
+
+function sendAnother() {
+    bootstrap.Modal.getInstance(document.getElementById('successModal')).hide();
+    resetForm();
+    document.getElementById('toPhone').value = '';
+    document.getElementById('toPhone').focus();
+}
+
+// Form submission
+document.getElementById('sendMessageForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    
+    const toPhone = document.getElementById('toPhone').value.replace(/\D/g, '');
+    const templateName = document.getElementById('templateName').value;
+    const templateLanguage = document.getElementById('templateLanguage').value;
+    
+    if (!toPhone || !templateName) {
+        alert('Please fill in all required fields');
+        return;
+    }
+    
+    const sendButton = document.getElementById('sendButton');
+    const originalText = sendButton.innerHTML;
+    sendButton.disabled = true;
+    sendButton.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Sending...';
+    
+    try {
+        const response = await fetch('/api/send', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                to_phone: toPhone,
+                template_name: templateName,
+                template_language: templateLanguage,
+                components: []  // Add variable handling if needed
+            })
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok) {
+            document.getElementById('successMessage').textContent = 
+                `Message sent to +${toPhone} using template "${templateName}"`;
+            new bootstrap.Modal(document.getElementById('successModal')).show();
+        } else {
+            alert('Error: ' + (data.error || 'Failed to send message'));
+        }
+    } catch (error) {
+        alert('Error: ' + error.message);
+    } finally {
+        sendButton.disabled = false;
+        sendButton.innerHTML = originalText;
+    }
+});
+</script>
+{% endif %}
+{% endblock %}
