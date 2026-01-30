@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+
+{% block title %}Message Templates - Meta Messaging{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h1 class="h3 mb-1">Message Templates</h1>
+        <p class="text-muted mb-0">View and use your WhatsApp Business message templates</p>
+    </div>
+    <a href="{{ url_for('sync_templates_route') }}" class="btn btn-outline-primary">
+        <i class="bi bi-arrow-repeat me-2"></i>Sync Templates
+    </a>
+</div>
+
+{% if not connection or not connection.phone_number_id %}
+<div class="alert alert-warning">
+    <i class="bi bi-exclamation-triangle me-2"></i>
+    Please complete your phone number setup first.
+    <a href="{{ url_for('select_business_account') }}" class="alert-link">Complete Setup</a>
+</div>
+{% endif %}
+
+<div class="card">
+    <div class="card-header d-flex align-items-center justify-content-between">
+        <span><i class="bi bi-file-text me-2"></i>Available Templates ({{ templates|length }})</span>
+        <div class="d-flex gap-2">
+            <select class="form-select form-select-sm" id="statusFilter" style="width: auto;">
+                <option value="">All Status</option>
+                <option value="APPROVED">Approved</option>
+                <option value="PENDING">Pending</option>
+                <option value="REJECTED">Rejected</option>
+            </select>
+            <input type="text" class="form-control form-control-sm" id="searchInput" placeholder="Search templates..." style="width: 200px;">
+        </div>
+    </div>
+    <div class="card-body">
+        {% if templates %}
+        <div class="row g-3" id="templateList">
+            {% for template in templates %}
+            <div class="col-md-6 col-lg-4 template-item" 
+                 data-status="{{ template.status }}" 
+                 data-name="{{ template.name|lower }}">
+                <div class="template-card h-100">
+                    <div class="d-flex justify-content-between align-items-start mb-2">
+                        <h6 class="mb-0">{{ template.name }}</h6>
+                        <span class="template-status {{ template.status|lower if template.status else '' }}">
+                            {{ template.status }}
+                        </span>
+                    </div>
+                    
+                    <div class="mb-2">
+                        <span class="badge bg-light text-dark me-1">
+                            <i class="bi bi-globe me-1"></i>{{ template.language }}
+                        </span>
+                        {% if template.category %}
+                        <span class="badge bg-light text-dark">
+                            <i class="bi bi-tag me-1"></i>{{ template.category }}
+                        </span>
+                        {% endif %}
+                    </div>
+                    
+                    <!-- Template Preview -->
+                    <div class="bg-light rounded p-2 small mb-3" style="max-height: 100px; overflow-y: auto;">
+                        {% set components = template.components|safe if template.components else '[]' %}
+                        {% set comp_list = components|tojson if components is string else components %}
+                        <code class="text-muted">{{ template.name }}</code>
+                    </div>
+                    
+                    <div class="d-flex gap-2">
+                        {% if template.status == 'APPROVED' %}
+                        <a href="{{ url_for('send_message_page') }}?template={{ template.name }}&language={{ template.language }}" 
+                           class="btn btn-sm btn-whatsapp flex-grow-1">
+                            <i class="bi bi-send me-1"></i>Use Template
+                        </a>
+                        {% else %}
+                        <button class="btn btn-sm btn-secondary flex-grow-1" disabled>
+                            <i class="bi bi-clock me-1"></i>{{ template.status or 'Pending' }}
+                        </button>
+                        {% endif %}
+                        <button class="btn btn-sm btn-outline-secondary" onclick="viewTemplate('{{ template.template_id }}', '{{ template.name }}')">
+                            <i class="bi bi-eye"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="text-center py-5">
+            <div class="mb-4">
+                <i class="bi bi-file-text text-muted" style="font-size: 4rem;"></i>
+            </div>
+            <h5>No Templates Found</h5>
+            <p class="text-muted mb-4">
+                You don't have any message templates yet. Templates must be created in the Meta Business Suite.
+            </p>
+            <div class="d-flex gap-3 justify-content-center">
+                <a href="https://business.facebook.com/wa/manage/message-templates" target="_blank" class="btn btn-meta">
+                    <i class="bi bi-plus-circle me-2"></i>Create Template in Meta
+                </a>
+                <a href="{{ url_for('sync_templates_route') }}" class="btn btn-outline-secondary">
+                    <i class="bi bi-arrow-repeat me-2"></i>Sync Templates
+                </a>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Template Details Modal -->
+<div class="modal fade" id="templateModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Template Details</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="templateModalBody">
+                Loading...
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// Filter templates
+document.getElementById('searchInput').addEventListener('input', filterTemplates);
+document.getElementById('statusFilter').addEventListener('change', filterTemplates);
+
+function filterTemplates() {
+    const search = document.getElementById('searchInput').value.toLowerCase();
+    const status = document.getElementById('statusFilter').value;
+    
+    document.querySelectorAll('.template-item').forEach(item => {
+        const name = item.dataset.name;
+        const itemStatus = item.dataset.status;
+        
+        const matchesSearch = name.includes(search);
+        const matchesStatus = !status || itemStatus === status;
+        
+        item.style.display = matchesSearch && matchesStatus ? '' : 'none';
+    });
+}
+
+function viewTemplate(templateId, templateName) {
+    const modal = new bootstrap.Modal(document.getElementById('templateModal'));
+    document.getElementById('templateModalBody').innerHTML = `
+        <div class="mb-3">
+            <label class="text-muted small">Template Name</label>
+            <div class="fw-medium">${templateName}</div>
+        </div>
+        <div class="mb-3">
+            <label class="text-muted small">Template ID</label>
+            <div class="font-monospace small">${templateId}</div>
+        </div>
+        <div class="alert alert-info small mb-0">
+            <i class="bi bi-info-circle me-2"></i>
+            To view or edit template content, visit the 
+            <a href="https://business.facebook.com/wa/manage/message-templates" target="_blank">Meta Business Suite</a>.
+        </div>
+    `;
+    modal.show();
+}
+</script>
+{% endblock %}
